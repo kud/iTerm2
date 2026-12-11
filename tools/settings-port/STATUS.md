@@ -1,8 +1,95 @@
-# PreferencePanel.xib status
+# Settings port status
 
-Upstream master: `108c8de43` (2026-12-10). Baseline: `5c7a35dd4` (2026-10-03).
+Upstream master `108c8de43` (2026-12-10). Baseline `5c7a35dd4` (2026-10-03).
 
-## Counts in `sources/Settings/Base.lproj/PreferencePanel.xib`
+## Maintainer's existing work
+
+The maintainer has already built a programmatic Settings UI. It is a separate window, not a
+port of `PreferencePanel.xib`.
+
+- `3b35b1b3` (2026-12-08) adds the window, the design document `docs/settings-rewrite.md`
+  and `sources/Settings/{Framework,Pages,Legacy,Window}/`. It sits behind the
+  `useNewSettingsWindow` advanced setting, which is on by default in betas.
+- Upstream branch `settings-rewrite` (`27206adf`) is that work before it was squashed:
+  `0355a2ea` to `27206adf`, 14 commits, all from 2026-12-08. Nothing on it is newer than
+  master.
+- Work item 13038 on GitLab (2026-09-11, “Updating Settings design”) is a proposal to
+  redesign the window. Its API shows no related merge requests. Its notes need sign-in, so
+  they were not read.
+
+### His conventions
+
+| Topic | Convention | Where |
+|---|---|---|
+| Language | Swift; new Objective-C only for minimal call sites | `docs/settings-rewrite.md` “Process decisions” |
+| Toolkit | AppKit in code; no SwiftUI except leaves inside `NSHostingView` | same, “Toolkit” |
+| Page model | `SettingsPage` types whose `define()` returns a `SettingsNode` tree, drawn by `SettingsFormRenderer` | `sources/Settings/Framework/SettingsNode.swift`, `SettingsPage.swift`, `sources/Settings/Window/SettingsFormRenderer.swift` |
+| Page location | `sources/Settings/Pages/<Area><Page>Page.swift`, listed in `SettingsPageCatalog.swift` and `Window/SettingsNavigation.swift` | `sources/Settings/Pages/` |
+| Classic window | XIB stays frozen; outlets never move; `iTermSettingsLegacyPageHost` claims XIB controls by ivar name (`.xib("name")`) and runs `defineControl:` | `sources/Settings/Legacy/SettingsLegacyPageHost.swift:245`; doc “Quarantine and end state” |
+| End state | XIBs, `Legacy/` and the classic window are deleted, not ported | doc, rollout step 7 |
+| Strings | `xcstrings/Localizable.xcstrings`, keys `Settings.<Area>.<Name>`, with `.ToolTip` and item suffixes (e.g. `Settings.Pointer.QuickLookHoverMode.Off`) | `sources/Settings/Pages/PointerGeneralPage.swift:12-123` |
+| Translations | `tools/copy_settings_translations.py` copies translations from the XIB catalogs where the English is identical; `--dry-run`, `--prefix`, `--prefer`; the XIB catalog is left as is | `tools/copy_settings_translations.py:1-25` |
+| Harness | Structure and state snapshots per pane, from the XIB build | `ModernTests/Resources/SettingsSnapshots/`, `ModernTests/Resources/SettingsStateSnapshots/`, `ModernTests/SettingsSnapshotTests.swift`, `ModernTests/SettingsLegacyPageTests.swift` |
+
+### Status by pane
+
+Every place in the new window's navigation has a code-built page
+(`sources/Settings/Window/SettingsNavigation.swift:14-78`); none is a classic-only
+placeholder. Only three of those pages also drive their classic pane through the Legacy host.
+The rest are new-window only “by the user's choice”
+(`docs/settings-rewrite.md:1003`; `SettingsPageCatalog.newWindowOnly`).
+
+| Classic pane | New window | Classic pane driven by the page |
+|---|---|---|
+| Pointer › General | `PointerGeneralPage` | yes, `PointerPreferencesViewController.m:48-52` |
+| Appearance › Panes | `AppearancePanesPage` | yes, `AppearancePreferencesViewController.m:136` |
+| Profiles › Web | `ProfilesWebPage` | yes, `ProfilesWebPreferencesViewController.swift:26` |
+| Pointer › Bindings | `PointerBindingsPage` (hosts the classic editor) | no; the editor moved to `PointerBindingsEditor.xib` |
+| General (all sub-tabs), AI | `GeneralPages.swift`, `GeneralPerformanceAndIntegrationsPages.swift`, `AIPages.swift` | no |
+| Appearance (other tabs) | `AppearancePages.swift` | no |
+| Profiles (all other tabs) | `Profiles*Page.swift` | no |
+| Keys | `KeysPages.swift`, `KeysHotkeyPage.swift`, `KeyBindingsPages.swift` | no |
+| Arrangements, Shortcuts, Advanced | `ArrangementsPage`, `WorkgroupsPage`, `ActionsPage`, `SnippetsPage`, `AdvancedPage` | no |
+
+No pane is untouched in the new window. No pane of the classic window is built in code; his
+plan never builds one.
+
+### Pointer and Profiles › Web as a first xib port
+
+Both are already done in his scheme. On Pointer's nib wiring:
+
+- `PointerPreferencesViewController` has 11 outlets plus `_tabView` and `view`
+  (`PreferencePanel.xib` object `pwh-OY-l3e`), and one `IBAction` forwarder
+  (`PointerPreferencesViewController.m:54-56`). Its `awakeFromNib` only binds the page
+  (`:48-52`).
+- `PointerPrefsController` (xib object `6117`, line 76) has one outlet in
+  `PreferencePanel.xib`, `_bindingsContainer` (line 78), and nothing in that xib targets
+  it. Its other 23 outlets and 8 actions (`PointerPrefsController.m:139-168`,
+  `PointerPrefsController.h:92-99`) live in `PointerBindingsEditor.xib`. Its `awakeFromNib`
+  loads that second nib into the container (`PointerPrefsController.m:679-702`).
+  `PreferencePanel.m:90` imports it but holds no reference.
+- A code port of Pointer's subtree must therefore recreate `_bindingsContainer` and the
+  `awakeFromNib` path, while `PointerBindingsEditor.xib` stays a nib.
+
+## Measurements against the ADR
+
+| Measure | ADR | Baseline `5c7a35dd4` | Now | Delta from baseline |
+|---|---:|---:|---:|---:|
+| Pointer subtree (`qwf-ly-A8K`), xib lines | 254 | 254 | 212 | −42 |
+| buttons | 11 | 11 | 10 | −1 |
+| pop-up buttons | – | 0 | 1 (3 items) | +1 |
+| text fields | 3 | 3 (2 editable) | 4 (0 editable) | +1 |
+| tables | 1 | 1 | 0 | −1 (moved to `PointerBindingsEditor.xib`) |
+| inner tabs | 2 | 2 | 2 | 0 |
+| `PreferencePanel.xcstrings` string units | ~6,600 | 6,633 | 45,384 | +38,751 |
+| keys | – | 1,113 | 1,058 | −55 |
+| languages | – | 6 | 43 | +37 (36 translation commits, 2026-10-31 to 2026-11-13) |
+| units by state | – | 5,510 translated, 1,113 new, 10 needs_review | 44,320 translated, 1,058 new, 6 needs_review | |
+
+The units are counted as `stringUnit` objects in the catalog JSON; there are no plural
+variations in it.
+
+## xib counts: `sources/Settings/Base.lproj/PreferencePanel.xib`
 
 | Measure | Baseline (recorded) | Baseline (recounted) | Now | Delta vs recount |
 |---|---:|---:|---:|---:|
@@ -22,23 +109,6 @@ Each figure is a `grep -c` of the pattern shown. Recounted with the same pattern
 `5c7a35dd4`, two baseline figures differ from the recorded ones (lines 11,384 vs 11,310;
 `fixedFrame` 883 vs 876), so the earlier reading probably used other patterns or another
 revision. Deltas are given against the recount.
-
-## Upstream direction since the baseline
-
-`3b35b1b3` (2026-12-08, “Add a new Settings window built in code”) adds
-`docs/settings-rewrite.md`, `sources/Settings/{Framework,Pages,Legacy}/` and a code-built
-Settings window behind the `useNewSettingsWindow` advanced setting (default in betas).
-Relevant points from that document:
-
-- Pages are Swift `SettingsNode` trees drawn by a shared form renderer; AppKit in code.
-- XIBs stay frozen: in the classic window a Legacy adapter claims existing XIB controls
-  through `.xib("outlet")`; IBOutlets never move; the XIBs are deleted with the old window.
-- Pointer is already converted (`sources/Settings/Pages/PointerGeneralPage.swift`);
-  `PointerPreferencesViewController.m` is reduced to outlets, `awakeFromNib` and a forwarder.
-- Strings go to `xcstrings/Localizable.xcstrings` under `Settings.<Pane>.<Name>` keys;
-  `tools/copy_settings_translations.py` copies translations from the XIB catalogs.
-- Golden snapshots of every pane live in `ModernTests/Resources/SettingsSnapshots/` and
-  `SettingsStateSnapshots/`.
 
 ## Commits touching the xib since the baseline
 
