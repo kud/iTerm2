@@ -23,7 +23,7 @@ NS_ASSUME_NONNULL_BEGIN
 // appearance, which already follows the theme (see -[iTermApplication
 // updateAppearance]); only the Minimal theme with a known background color
 // needs an override.
-+ (nullable instancetype)it_appearanceForSessionBackgroundColor:(nullable NSColor *)backgroundColor;
++ (nullable instancetype)it_appearanceForSessionBackgroundColor:(nullable NSColor *)backgroundColor NS_SWIFT_NAME(it_appearance(forSessionBackgroundColor:));
 + (void)it_performBlockWithCurrentAppearanceSetToAppearanceForCurrentTheme:(void (^)(void))block;
 - (void)it_performAsCurrentDrawingAppearance:(void (^NS_NOESCAPE)(void))block;
 

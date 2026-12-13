@@ -199,6 +199,7 @@ final class SettingsWindowController: NSWindowController {
             aligned.isActive = true
         }
 
+        followTerminalAppearance()
         addNavigationToolbar()
         addDonateAccessory()
         addUnsavedSettingsAccessory()
@@ -233,6 +234,7 @@ final class SettingsWindowController: NSWindowController {
             profileObservers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) {
                 [weak self] _ in
                 self?.profilesDidChange()
+                self?.updateAppearanceAfterSessionsUpdate()
             })
         }
         // A session's own profile changes without those (it's in a model that doesn't post them):
@@ -241,6 +243,8 @@ final class SettingsWindowController: NSWindowController {
         profileObservers.append(NotificationCenter.default.addObserver(forName: NSNotification.Name(kSessionProfileDidChange),
                                                                        object: nil,
                                                                        queue: .main) { [weak self] notification in
+            // Any session's colors may have changed, including the current one's.
+            self?.updateAppearanceAfterSessionsUpdate()
             guard let self, let guid = notification.object as? String, guid == self.profileGuid else {
                 return
             }
@@ -859,6 +863,11 @@ extension SettingsWindowController: NSMenuItemValidation, NSWindowDelegate {
             return sidebar.validateMenuItem(menuItem)
         }
         return true
+    }
+
+    /// The current terminal may have changed while this window was in the background.
+    func windowDidBecomeKey(_ notification: Notification) {
+        updateAppearance()
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -2845,5 +2854,46 @@ extension SettingsWindowController {
             }
             self.content.releasePageWidth()
         }
+    }
+}
+
+// MARK: Appearance
+
+extension SettingsWindowController {
+    /// Gives the window the appearance of the terminal windows and the About window, and keeps it
+    /// so while the window is open: under the Minimal theme it follows the current session's
+    /// background color; under the other themes it inherits the app's appearance, which follows
+    /// the theme (-[iTermApplication updateAppearance]).
+    fileprivate func followTerminalAppearance() {
+        updateAppearance()
+        iTermPreferenceDidChangeNotification.subscribe(self) { [weak self] notification in
+            guard notification.key == kPreferenceKeyTabStyle else {
+                return
+            }
+            // The app's own appearance is updated by the same change: read the theme after it.
+            self?.updateAppearanceAfterSessionsUpdate()
+        }
+    }
+
+    /// Sessions update their colors when they hear of a profile change, possibly after this
+    /// window does: look once they have.
+    fileprivate func updateAppearanceAfterSessionsUpdate() {
+        DispatchQueue.main.async { [weak self] in
+            self?.updateAppearance()
+        }
+    }
+
+    fileprivate func updateAppearance() {
+        guard let window else {
+            return
+        }
+        let session = iTermController.sharedInstance()?.currentTerminal?.currentSession()
+        let desired = NSAppearance.it_appearance(forSessionBackgroundColor: session?.effectiveUnprocessedBackgroundColor)
+        // Setting the same appearance again still makes AppKit redraw everything.
+        guard window.appearance?.name != desired?.name else {
+            return
+        }
+        DLog("Settings window appearance \(desired?.name.rawValue ?? "inherited")")
+        window.appearance = desired
     }
 }
